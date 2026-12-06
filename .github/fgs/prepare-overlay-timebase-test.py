@@ -19,7 +19,7 @@ assert s.count(old) == 1, "Pinned source checkout anchor changed"
 s = s.replace(old, new, 1)
 old = '    --extra-version="\\$(date +%Y%m%d)"'
 assert s.count(old) == 1, "Version anchor changed"
-s = s.replace(old, '    --extra-version="OVTB-K6M2-\\$(date +%Y%m%d)"', 1)
+s = s.replace(old, '    --extra-version="OVTB-K6M3-\\$(date +%Y%m%d)"', 1)
 # The upstream builder normally deletes ffbuild after packaging.
 # Keep it for the candidate-only source verification and archive steps.
 old = 'cd -\n\nrm -rf ffbuild\n\nif [[ -n "$GITHUB_ACTIONS" ]]; then'

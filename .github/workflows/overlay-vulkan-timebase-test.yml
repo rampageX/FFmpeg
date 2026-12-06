@@ -1,4 +1,4 @@
-name: Overlay Vulkan timebase candidate K6M2
+name: Overlay Vulkan timebase candidate K6M3
 on:
   push:
     branches: [test/overlay-vulkan-timebase]
@@ -39,9 +39,11 @@ jobs:
         run: |
           test "$(git -C builder/ffbuild/ffmpeg rev-parse HEAD)" = "359c82515228774eb683dffce9d623b6b4a2fa53"
           git -C builder/ffbuild/ffmpeg diff --check
-          grep -F 's->fs.time_base = outlink->time_base = avctx->inputs[0]->time_base;' builder/ffbuild/ffmpeg/libavfilter/vf_overlay_vulkan.c
-          git -C builder/ffbuild/ffmpeg diff > Applied_Patches_K6M2.diff
-          printf 'Source=359c82515228774eb683dffce9d623b6b4a2fa53\nRecipe=%s\n' "$GITHUB_SHA" > BUILD_PROOF_K6M2.txt
+          grep -F 'out->pts = av_rescale_q_rnd(out->pts, fs->time_base, outlink->time_base,' builder/ffbuild/ffmpeg/libavfilter/vf_overlay_vulkan.c
+          grep -F 'outlink->time_base = avctx->inputs[0]->time_base;' builder/ffbuild/ffmpeg/libavfilter/vf_overlay_vulkan.c
+          ! grep -F 's->fs.time_base =' builder/ffbuild/ffmpeg/libavfilter/vf_overlay_vulkan.c
+          git -C builder/ffbuild/ffmpeg diff > Applied_Patches_K6M3.diff
+          printf 'Source=359c82515228774eb683dffce9d623b6b4a2fa53\nRecipe=%s\n' "$GITHUB_SHA" > BUILD_PROOF_K6M3.txt
       - run: |
           sudo apt-get update
           sudo apt-get install -y binutils-mingw-w64-x86-64 unzip zip p7zip-full file
@@ -53,17 +55,17 @@ jobs:
         run: bash .github/fgs/check-static.sh
       - name: Stage isolated test package
         run: |
-          mv FGS-FFmpeg-Master-Windows-x64-Static.zip FFmpeg_Overlay_Timebase_K6M2.zip
-          sha256sum FFmpeg_Overlay_Timebase_K6M2.zip >> BUILD_PROOF_K6M2.txt
-          git -C builder/ffbuild/ffmpeg archive --format=tar.gz --output="$GITHUB_WORKSPACE/FFmpeg_Upstream_Source_K6M2.tar.gz" HEAD
+          mv FGS-FFmpeg-Master-Windows-x64-Static.zip FFmpeg_Overlay_Timebase_K6M3.zip
+          sha256sum FFmpeg_Overlay_Timebase_K6M3.zip >> BUILD_PROOF_K6M3.txt
+          git -C builder/ffbuild/ffmpeg archive --format=tar.gz --output="$GITHUB_WORKSPACE/FFmpeg_Upstream_Source_K6M3.tar.gz" HEAD
       - uses: actions/upload-artifact@v4
         with:
-          name: FFmpeg_Overlay_Timebase_K6M2
+          name: FFmpeg_Overlay_Timebase_K6M3
           path: |
-            FFmpeg_Overlay_Timebase_K6M2.zip
-            FFmpeg_Upstream_Source_K6M2.tar.gz
-            Applied_Patches_K6M2.diff
-            BUILD_PROOF_K6M2.txt
+            FFmpeg_Overlay_Timebase_K6M3.zip
+            FFmpeg_Upstream_Source_K6M3.tar.gz
+            Applied_Patches_K6M3.diff
+            BUILD_PROOF_K6M3.txt
           if-no-files-found: error
           retention-days: 14
   windows-smoke:
@@ -72,16 +74,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: FFmpeg_Overlay_Timebase_K6M2
+          name: FFmpeg_Overlay_Timebase_K6M3
       - name: Verify real Windows executable
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          Expand-Archive -LiteralPath 'FFmpeg_Overlay_Timebase_K6M2.zip' -DestinationPath 'candidate'
+          Expand-Archive -LiteralPath 'FFmpeg_Overlay_Timebase_K6M3.zip' -DestinationPath 'candidate'
           $ff = @(Get-ChildItem -LiteralPath 'candidate' -Filter ffmpeg.exe -Recurse -File)
           if ($ff.Count -ne 1) { throw 'Expected one ffmpeg executable' }
           $version = & $ff[0].FullName -version
-          if ($LASTEXITCODE -ne 0 -or ($version -join ' ') -notmatch 'OVTB-K6M2') { throw 'Candidate identity check failed' }
+          if ($LASTEXITCODE -ne 0 -or ($version -join ' ') -notmatch 'OVTB-K6M3') { throw 'Candidate identity check failed' }
           $version
           & $ff[0].FullName -hide_banner -nostdin -v error -f lavfi -i 'testsrc2=size=64x64:rate=24' -frames:v 24 -c:v libx264 -f null NUL
           if ($LASTEXITCODE -ne 0) { throw 'Windows encode smoke failed' }

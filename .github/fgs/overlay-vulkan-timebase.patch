@@ -1,13 +1,29 @@
 diff --git a/libavfilter/vf_overlay_vulkan.c b/libavfilter/vf_overlay_vulkan.c
 --- a/libavfilter/vf_overlay_vulkan.c
 +++ b/libavfilter/vf_overlay_vulkan.c
-@@ -190,6 +190,10 @@ static int overlay_vulkan_config_output(AVFilterLink *outlink)
+@@ -19,5 +19,6 @@
+  */
+ 
++#include "libavutil/mathematics.h"
+ #include "libavutil/opt.h"
+ #include "vulkan_filter.h"
+ 
+@@ -168,6 +169,10 @@ static int overlay_vulkan_blend(FFFrameSync *fs)
+     err = av_frame_copy_props(out, input_main);
+     if (err < 0)
+         goto fail;
+ 
++    /* Framesync changes PTS, but leaves the main frame duration unchanged. */
++    out->pts = av_rescale_q_rnd(out->pts, fs->time_base, outlink->time_base,
++                               AV_ROUND_NEAR_INF | AV_ROUND_PASS_MINMAX);
++
+     return ff_filter_frame(outlink, out);
+ 
+@@ -190,6 +195,8 @@ static int overlay_vulkan_config_output(AVFilterLink *outlink)
      if (err < 0)
          return err;
  
-+    /* The output copies the main frame's properties. Keep framesync in
-+     * the same time base as the output link so PTS and duration agree. */
-+    s->fs.time_base = outlink->time_base = avctx->inputs[0]->time_base;
++    outlink->time_base = avctx->inputs[0]->time_base;
 +
      return ff_framesync_configure(&s->fs);
  }
