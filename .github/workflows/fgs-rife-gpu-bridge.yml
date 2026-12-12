@@ -1,0 +1,122 @@
+name: FGS RIFE GPU bridge Windows candidate
+
+on:
+  push:
+    branches: [test/rife-gpu-bridge]
+  workflow_dispatch:
+    inputs:
+      full_static:
+        description: Build the complete independent FGS Stable candidate (no release)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  windows-contract:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout exact upstream Stable 9.1
+        uses: actions/checkout@v4
+        with:
+          repository: FFmpeg/FFmpeg
+          ref: 0cad0744d7b8346c4100412f72cf338f814862d9
+          path: stable
+          persist-credentials: false
+      - name: Checkout pinned NV codec headers
+        uses: actions/checkout@v4
+        with:
+          repository: FFmpeg/nv-codec-headers
+          ref: n13.0.19.0
+          path: nvheaders
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make git
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-vulkan-headers
+      - name: Apply exact Stable source patches and compile Windows filter
+        shell: msys2 {0}
+        run: |
+          set -euxo pipefail
+          make -C nvheaders install PREFIX=/ucrt64
+          cd stable
+          test "$(git rev-parse HEAD)" = 0cad0744d7b8346c4100412f72cf338f814862d9
+          git apply --check ../.github/fgs/host-image-copy.patch
+          git apply ../.github/fgs/host-image-copy.patch
+          git apply --check ../.github/fgs/rife-gpu-bridge.patch
+          git apply ../.github/fgs/rife-gpu-bridge.patch
+          cmp libavfilter/vf_rife_gpu.c ../libavfilter/vf_rife_gpu.c
+          cmp libavfilter/rife_gpu_bridge.h ../libavfilter/rife_gpu_bridge.h
+          ./configure --disable-autodetect --disable-everything --disable-doc --disable-debug --disable-network --disable-x86asm --disable-ffplay --enable-ffmpeg --enable-ffprobe --enable-ffnvcodec --enable-cuda --enable-d3d11va --enable-vulkan --enable-filter=rife_gpu --enable-protocol=file
+          grep -q '^#define CONFIG_RIFE_GPU_FILTER 1' config_components.h
+          grep -q '^#define CONFIG_VULKAN 1' config.h
+          make -j4 ffmpeg.exe ffprobe.exe
+          ./ffmpeg.exe -hide_banner -h filter=rife_gpu | tee ../rife-filter-help.txt
+          grep -q 'Filter rife_gpu' ../rife-filter-help.txt
+          ./ffprobe.exe -version
+          sha256sum ffmpeg.exe ffprobe.exe > ../rife-contract-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RIFE-Windows-Build-Contract
+          path: |
+            stable/ffbuild/config.log
+            rife-filter-help.txt
+            rife-contract-sha256.txt
+  full-static-candidate:
+    if: github.event_name == 'workflow_dispatch' && inputs.full_static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: FFmpeg-Builds/FFmpeg-Builds
+          ref: 7f2a6b1050d302144de8366afa37a75e46f326aa
+          path: builder
+          persist-credentials: false
+      - name: Prepare independent Stable candidate
+        run: |
+          python3 .github/fgs/prepare-rife-builder.py
+          bash -n builder/build.sh
+      - run: bash builder/util/free_disk_space.sh
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Compile full Windows x64 static candidate
+        env:
+          FFMPEG_REPO_OVERRIDE: https://github.com/FFmpeg/FFmpeg.git
+          GIT_BRANCH_OVERRIDE: release/9.1
+        run: |
+          cd builder
+          bash build.sh win64 gpl
+      - name: Check complete FGS feature set
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils-mingw-w64-x86-64 unzip zip p7zip-full file
+          CHANNEL=Stable SOURCE_REF=release/9.1 ARTIFACT_DIR=builder/artifacts bash .github/fgs/check-static.sh
+          root="$(pwd -P)"
+          ff="$(find unpack -type f -name ffmpeg.exe -print -quit)"
+          docker run --rm -e WINEDEBUG=-all -v "$root/unpack":/test:ro ghcr.io/ffmpeg-builds/ffmpeg-builds/win64-gpl:latest wine "/test/${ff#unpack/}" -hide_banner -h filter=rife_gpu | tee rife-filter-help.txt
+          grep -q 'Filter rife_gpu' rife-filter-help.txt
+          mv FGS-FFmpeg-Stable-Windows-x64-Static.zip FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip
+          sha256sum FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip > FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static
+          path: |
+            FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip
+            FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip.sha256
+            FGS-FFmpeg-Stable-BUILD.txt
+            rife-filter-help.txt
+          if-no-files-found: error
