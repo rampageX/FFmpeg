@@ -306,6 +306,7 @@ extern const FFFilter ff_vf_freezeframes;
 extern const FFFilter ff_vf_frei0r;
 extern const FFFilter ff_vf_fruc_vulkan;
 extern const FFFilter ff_vf_rife_gpu;
+extern const FFFilter ff_vf_fgs_hdr_static;
 extern const FFFilter ff_vf_fspp;
 extern const FFFilter ff_vf_fsync;
 extern const FFFilter ff_vf_gainmap;

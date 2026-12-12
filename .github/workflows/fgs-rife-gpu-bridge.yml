@@ -55,12 +55,18 @@ jobs:
           git apply ../.github/fgs/rife-gpu-bridge.patch
           cmp libavfilter/vf_rife_gpu.c ../libavfilter/vf_rife_gpu.c
           cmp libavfilter/rife_gpu_bridge.h ../libavfilter/rife_gpu_bridge.h
-          ./configure --disable-autodetect --disable-everything --disable-doc --disable-debug --disable-network --disable-x86asm --disable-ffplay --enable-ffmpeg --enable-ffprobe --enable-ffnvcodec --enable-cuda --enable-d3d11va --enable-vulkan --enable-filter=rife_gpu --enable-protocol=file
+          cmp libavfilter/vf_fgs_hdr_static.c ../libavfilter/vf_fgs_hdr_static.c
+          ./configure --disable-autodetect --disable-everything --disable-doc --disable-debug --disable-network --disable-x86asm --disable-ffplay --enable-ffmpeg --enable-ffprobe --enable-ffnvcodec --enable-cuda --enable-d3d11va --enable-vulkan --enable-filter=rife_gpu,fgs_hdr_static,testsrc2,setparams,showinfo,format --enable-indev=lavfi --enable-decoder=wrapped_avframe --enable-encoder=wrapped_avframe --enable-muxer=null --enable-protocol=file
           grep -q '^#define CONFIG_RIFE_GPU_FILTER 1' config_components.h
           grep -q '^#define CONFIG_VULKAN 1' config.h
           make -j4 ffmpeg.exe ffprobe.exe
           ./ffmpeg.exe -hide_banner -h filter=rife_gpu | tee ../rife-filter-help.txt
           grep -q 'Filter rife_gpu' ../rife-filter-help.txt
+          ./ffmpeg.exe -hide_banner -h filter=fgs_hdr_static | tee ../hdr-filter-help.txt
+          grep -q 'Filter fgs_hdr_static' ../hdr-filter-help.txt
+          ./ffmpeg.exe -hide_banner -f lavfi -i testsrc2=size=64x64:rate=1:duration=1 -vf "setparams=color_trc=smpte2084,fgs_hdr_static=values=1/1/8500/39850/6550/2300/35400/14600/15635/16450/10000000/50/1000/400,showinfo" -frames:v 1 -c:v wrapped_avframe -f null - 2>&1 | tee ../hdr-metadata-contract.txt
+          grep -Ei 'mastering display|mastering display metadata' ../hdr-metadata-contract.txt
+          grep -Ei 'content light level|content light level metadata' ../hdr-metadata-contract.txt
           ./ffprobe.exe -version
           sha256sum ffmpeg.exe ffprobe.exe > ../rife-contract-sha256.txt
       - uses: actions/upload-artifact@v4
@@ -70,6 +76,8 @@ jobs:
           path: |
             stable/ffbuild/config.log
             rife-filter-help.txt
+            hdr-filter-help.txt
+            hdr-metadata-contract.txt
             rife-contract-sha256.txt
   full-static-candidate:
     if: github.event_name == 'workflow_dispatch' && inputs.full_static
@@ -109,6 +117,8 @@ jobs:
           ff="$(find unpack -type f -name ffmpeg.exe -print -quit)"
           docker run --rm -e WINEDEBUG=-all -v "$root/unpack":/test:ro ghcr.io/ffmpeg-builds/ffmpeg-builds/win64-gpl:latest wine "/test/${ff#unpack/}" -hide_banner -h filter=rife_gpu | tee rife-filter-help.txt
           grep -q 'Filter rife_gpu' rife-filter-help.txt
+          docker run --rm -e WINEDEBUG=-all -v "$root/unpack":/test:ro ghcr.io/ffmpeg-builds/ffmpeg-builds/win64-gpl:latest wine "/test/${ff#unpack/}" -hide_banner -h filter=fgs_hdr_static | tee hdr-filter-help.txt
+          grep -q 'Filter fgs_hdr_static' hdr-filter-help.txt
           mv FGS-FFmpeg-Stable-Windows-x64-Static.zip FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip
           sha256sum FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip > FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip.sha256
       - uses: actions/upload-artifact@v4
