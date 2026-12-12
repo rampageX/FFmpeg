@@ -42,10 +42,13 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-vulkan-headers
+            mingw-w64-ucrt-x86_64-shaderc
+            mingw-w64-ucrt-x86_64-spirv-headers
       - name: Apply exact Master source patches and compile Windows filter
         shell: msys2 {0}
         run: |
           set -euxo pipefail
+          glslc --version
           make -C nvheaders install PREFIX=/ucrt64
           cd upstream
           test "$(git rev-parse HEAD)" = 38a0c7b67e85eddfc54a353e8f23dbcdaabd1803
@@ -114,6 +117,14 @@ jobs:
           bash build.sh win64 gpl
       - name: Check complete FGS feature set
         run: |
+          test "$(git -C builder/ffbuild/ffmpeg rev-parse HEAD)" = 38a0c7b67e85eddfc54a353e8f23dbcdaabd1803
+          git -C builder/ffbuild/ffmpeg diff --check
+          grep -F 'out->pts = av_rescale_q_rnd(out->pts, fs->time_base, outlink->time_base,' builder/ffbuild/ffmpeg/libavfilter/vf_overlay_vulkan.c
+          grep -F 'outlink->time_base = avctx->inputs[0]->time_base;' builder/ffbuild/ffmpeg/libavfilter/vf_overlay_vulkan.c
+          grep -F 'if (!p->disable_host_image_copy &&' builder/ffbuild/ffmpeg/libavutil/hwcontext_vulkan.c
+          cmp builder/ffbuild/ffmpeg/libavfilter/vf_rife_gpu.c libavfilter/vf_rife_gpu.c
+          cmp builder/ffbuild/ffmpeg/libavfilter/vf_fgs_hdr_static.c libavfilter/vf_fgs_hdr_static.c
+          git -C builder/ffbuild/ffmpeg diff > FGS-FFmpeg-Master-Applied-Patches.diff
           sudo apt-get update
           sudo apt-get install -y binutils-mingw-w64-x86-64 unzip zip p7zip-full file
           CHANNEL=Master SOURCE_REF=38a0c7b67e85eddfc54a353e8f23dbcdaabd1803 ARTIFACT_DIR=builder/artifacts bash .github/fgs/check-static.sh
@@ -132,6 +143,7 @@ jobs:
             FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip
             FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip.sha256
             FGS-FFmpeg-Master-BUILD.txt
+            FGS-FFmpeg-Master-Applied-Patches.diff
             rife-filter-help.txt
             hdr-filter-help.txt
           if-no-files-found: error
