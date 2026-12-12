@@ -38,7 +38,7 @@ jobs:
           msystem: UCRT64
           update: true
           install: >-
-            make git
+            make git diffutils
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-vulkan-headers
