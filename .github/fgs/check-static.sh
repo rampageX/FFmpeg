@@ -42,10 +42,16 @@ docker run --rm -e WINEDEBUG=-all -v "$root/unpack":/test:ro \
       wine "$2" -version > /dev/null
       wine "$1" -version > /tmp/fgs-version.txt
       if [ "$3" = "Stable" ]; then
-          grep -Eq "^ffmpeg version 9[.]1[.]git-FGS-[0-9a-f]+-[0-9]{8}" /tmp/fgs-version.txt ||
-              { echo "Missing Stable 9.1.git branch version identifier" >&2; exit 1; }
+          if grep -Eqi "^ffmpeg version .*FGS" /tmp/fgs-version.txt ||
+             grep -Eq "[[:space:]](rife_gpu|fgs_hdr_static)[[:space:]]" /tmp/fgs-filters.txt; then
+              echo "FGS-specific FFmpeg changes leaked into Stable" >&2
+              exit 1
+          fi
       fi
       if [ "$3" = "Master" ]; then
+          for name in rife_gpu fgs_hdr_static; do
+              grep -Eq "[[:space:]]${name}[[:space:]]" /tmp/fgs-filters.txt || { echo "Missing FGS filter: $name" >&2; exit 1; }
+          done
           # Same two-frame 10-bit HDR-fork parameters required by the FGS CPU path.
           wine "$1" -hide_banner -nostdin -v info -f lavfi -i testsrc2=size=64x64:rate=24 -frames:v 2 -an -pix_fmt yuv420p10le -c:v libsvtav1 -preset 12 -svtav1-params hbd-mds=1:film-grain=0:tune=6 -f null NUL > /tmp/fgs-hdr-probe.txt 2>&1 ||
               { cat /tmp/fgs-hdr-probe.txt; echo "SVT-AV1-HDR encoder probe failed" >&2; exit 1; }
@@ -72,6 +78,14 @@ if [[ "$CHANNEL" == "Master" ]]; then
 else
     dependency="FFmpeg-Builds/FFmpeg-Builds (official SVT-AV1)"
 fi
-printf 'Channel: %s\nUpstream ref: %s\nStatic dependency base: %s\nPatch: disable_host_image_copy=1\n' \
-    "$CHANNEL" "$SOURCE_REF" "$dependency" > "FGS-FFmpeg-${CHANNEL}-BUILD.txt"
+if [[ "$CHANNEL" == "Master" ]]; then
+    patches="host-image-copy, overlay-vulkan-timebase, rife-gpu-bridge (rife_gpu, fgs_hdr_static)"
+else
+    patches="none (official FFmpeg source)"
+fi
+printf 'Channel: %s\nUpstream ref: %s\nStatic dependency base: %s\nPatches: %s\n' \
+    "$CHANNEL" "$SOURCE_REF" "$dependency" "$patches" > "FGS-FFmpeg-${CHANNEL}-BUILD.txt"
+if [[ "$CHANNEL" == "Master" ]]; then
+    sha256sum .github/fgs/{host-image-copy,overlay-vulkan-timebase,rife-gpu-bridge}.patch >> "FGS-FFmpeg-${CHANNEL}-BUILD.txt"
+fi
 sha256sum "$out" > "$out.sha256"

@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Use the existing Stable dependency recipe; no nightly/release mutations."""
+"""Use the production Master/HDR recipe with a frozen upstream source for acceptance."""
 from pathlib import Path
 import runpy
 
-runpy.run_path(".github/fgs/prepare-builder.py")
+runpy.run_path(".github/fgs/prepare-master-hdr.py")
 p = Path("builder/build.sh")
 s = p.read_text(encoding="utf-8")
 anchor = "    cd ffmpeg\n"
 assert s.count(anchor) == 1
-s = s.replace(anchor, anchor + "    git fetch --depth=1 origin 0cad0744d7b8346c4100412f72cf338f814862d9\n"
-              "    git checkout --detach 0cad0744d7b8346c4100412f72cf338f814862d9\n", 1)
+s = s.replace(anchor, anchor + "    git fetch --depth=1 origin 38a0c7b67e85eddfc54a353e8f23dbcdaabd1803\n"
+              "    git checkout --detach 38a0c7b67e85eddfc54a353e8f23dbcdaabd1803\n"
+              "    test \"\\$(git rev-parse HEAD)\" = 38a0c7b67e85eddfc54a353e8f23dbcdaabd1803\n", 1)
 p.write_text(s, encoding="utf-8")
-patch = Path("builder/patches/ffmpeg/9.1.patch")
-patch.write_bytes(patch.read_bytes() + Path(".github/fgs/rife-gpu-bridge.patch").read_bytes())

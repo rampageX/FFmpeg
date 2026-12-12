@@ -1,10 +1,11 @@
 # RIFE GPU filter candidate (not Stable)
 
-FFmpeg fork test branch; target upstream Stable 9.1 commit
-0cad0744d7b8346c4100412f72cf338f814862d9. The exact Stable patch is
-rife-gpu-bridge.patch. The ordinary FGS host-image-copy patch and dependency
-recipe remain unchanged. A separate Windows compile contract and optional
-full static candidate workflow do not publish or modify release assets.
+FFmpeg fork test branch. P04-D's historical Stable 9.1 compile baseline was
+0cad0744d7b8346c4100412f72cf338f814862d9. E/F moves all custom code to Master:
+fixed candidate upstream 38a0c7b67e85eddfc54a353e8f23dbcdaabd1803, pinned SVT-AV1-HDR dependency,
+host-image-copy.patch, overlay-vulkan-timebase.patch and rife-gpu-bridge.patch.
+Stable is unpatched with official SVT. The Windows compile contract gates
+the unified Master full-static candidate; no release or publish on this branch.
 
 rife_gpu=fps=60000/1001 accepts CUDA or Vulkan hardware frames backed by
 NV12/P010; output uses the same hardware context. Vulkan derives CUDA from

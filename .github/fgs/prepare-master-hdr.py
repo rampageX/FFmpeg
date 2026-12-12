@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Adapt pinned QuickFat SVT-AV1-HDR static Win64 recipe; require FGS patch."""
+"""Adapt pinned QuickFat SVT-AV1-HDR static Win64 recipe; require all FGS patches."""
 from pathlib import Path
 
 root = Path("builder")
@@ -26,11 +26,14 @@ vars_sh.write_text(v, encoding="utf-8")
 svt = (root / "scripts.d/50-svtav1.sh").read_text(encoding="utf-8")
 assert 'SCRIPT_REPO="https://github.com/juliobbv-p/svt-av1-hdr.git"' in svt, "Missing SVT-AV1-HDR fork"
 assert 'SCRIPT_COMMIT="0ce7e13af2396bf3bf06408a09f1138f82b01b28"' in svt, "Unverified SVT-AV1-HDR dependency"
-patch = Path(".github/fgs/host-image-copy.patch").read_bytes()
-assert patch.endswith(b"\n")
+# Keep patches independent: remove a patch when upstream has an equivalent.
+patches = ("host-image-copy.patch", "overlay-vulkan-timebase.patch", "rife-gpu-bridge.patch")
+parts = [(Path(".github/fgs") / name).read_bytes() for name in patches]
+assert all(part.endswith(b"\n") for part in parts)
+patch = b"".join(parts)
 target = root / "patches/ffmpeg/master.patch"
 target.parent.mkdir(parents=True, exist_ok=True)
 target.write_bytes(patch)
 assert "GIT_BRANCH_OVERRIDE" in s and "FFMPEG_REPO_OVERRIDE" in s
 assert "quickfathedgehog/ffmpeg-builds-svt-av1-hdr" in vars_sh.read_text(encoding="utf-8")
-print("Ready: official FFmpeg master, pinned SVT-AV1-HDR dependency image, mandatory FGS Vulkan/CUDA patch")
+print("Ready: official FFmpeg master, pinned SVT-AV1-HDR dependency image, mandatory FGS host-copy, overlay-clock and RIFE/HDR patches")
