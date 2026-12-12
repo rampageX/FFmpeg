@@ -27,7 +27,7 @@ svt = (root / "scripts.d/50-svtav1.sh").read_text(encoding="utf-8")
 assert 'SCRIPT_REPO="https://github.com/juliobbv-p/svt-av1-hdr.git"' in svt, "Missing SVT-AV1-HDR fork"
 assert 'SCRIPT_COMMIT="0ce7e13af2396bf3bf06408a09f1138f82b01b28"' in svt, "Unverified SVT-AV1-HDR dependency"
 # Keep patches independent: remove a patch when upstream has an equivalent.
-patches = ("host-image-copy.patch", "overlay-vulkan-timebase.patch", "rife-gpu-bridge.patch")
+patches = ("host-image-copy.patch", "overlay-vulkan-timebase.patch", "rife-gpu-bridge.patch", "vulkan-cuda-context.patch")
 parts = [(Path(".github/fgs") / name).read_bytes() for name in patches]
 assert all(part.endswith(b"\n") for part in parts)
 patch = b"".join(parts)
@@ -36,4 +36,4 @@ target.parent.mkdir(parents=True, exist_ok=True)
 target.write_bytes(patch)
 assert "GIT_BRANCH_OVERRIDE" in s and "FFMPEG_REPO_OVERRIDE" in s
 assert "quickfathedgehog/ffmpeg-builds-svt-av1-hdr" in vars_sh.read_text(encoding="utf-8")
-print("Ready: official FFmpeg master, pinned SVT-AV1-HDR dependency image, mandatory FGS host-copy, overlay-clock and RIFE/HDR patches")
+print("Ready: official FFmpeg master, pinned SVT-AV1-HDR dependency image, mandatory FGS host-copy, overlay-clock, RIFE/HDR and CUDA-context patches")

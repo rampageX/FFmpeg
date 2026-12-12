@@ -79,13 +79,13 @@ else
     dependency="FFmpeg-Builds/FFmpeg-Builds (official SVT-AV1)"
 fi
 if [[ "$CHANNEL" == "Master" ]]; then
-    patches="host-image-copy, overlay-vulkan-timebase, rife-gpu-bridge (rife_gpu, fgs_hdr_static)"
+    patches="host-image-copy, overlay-vulkan-timebase, rife-gpu-bridge (rife_gpu, fgs_hdr_static), vulkan-cuda-context"
 else
     patches="none (official FFmpeg source)"
 fi
 printf 'Channel: %s\nUpstream ref: %s\nStatic dependency base: %s\nPatches: %s\n' \
     "$CHANNEL" "$SOURCE_REF" "$dependency" "$patches" > "FGS-FFmpeg-${CHANNEL}-BUILD.txt"
 if [[ "$CHANNEL" == "Master" ]]; then
-    sha256sum .github/fgs/{host-image-copy,overlay-vulkan-timebase,rife-gpu-bridge}.patch >> "FGS-FFmpeg-${CHANNEL}-BUILD.txt"
+    sha256sum .github/fgs/{host-image-copy,overlay-vulkan-timebase,rife-gpu-bridge,vulkan-cuda-context}.patch >> "FGS-FFmpeg-${CHANNEL}-BUILD.txt"
 fi
 sha256sum "$out" > "$out.sha256"

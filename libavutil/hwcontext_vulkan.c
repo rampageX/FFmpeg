@@ -218,17 +218,14 @@ typedef struct VulkanFramesPriv {
     int export_requires_dedicated;
 } VulkanFramesPriv;
 
-typedef struct AVVkFrameInternal {
-    pthread_mutex_t update_mutex;
-
-    /* Binary semaphore for SYNC_FD export at DRM map time. Created once lazily,
-     * re-signaled each time via a submit in vulkan_map_to_drm. */
-    VkSemaphore drm_sync_sem;
-
 #if CONFIG_CUDA
-    /* Importing external memory into cuda is really expensive so we keep the
-     * memory imported all the time */
-    AVBufferRef *cuda_fc_ref; /* Need to keep it around for uninit */
+/* FGS Master: CUDA external memory AND semaphore handles belong to a CUDA
+ * context, not just to a physical GPU. RIFE can derive a second context from
+ * the very same Vulkan device. Keep imports per context until frame teardown. */
+typedef struct VulkanCudaImport {
+    struct VulkanCudaImport *next;
+    AVBufferRef *device_ref;
+    CUcontext context;
     CUexternalMemory ext_mem[AV_NUM_DATA_POINTERS];
     CUmipmappedArray cu_mma[AV_NUM_DATA_POINTERS];
     CUarray cu_array[AV_NUM_DATA_POINTERS];
@@ -237,6 +234,18 @@ typedef struct AVVkFrameInternal {
     HANDLE ext_mem_handle[AV_NUM_DATA_POINTERS];
     HANDLE ext_sem_handle[AV_NUM_DATA_POINTERS];
 #endif
+} VulkanCudaImport;
+#endif
+
+typedef struct AVVkFrameInternal {
+    pthread_mutex_t update_mutex;
+
+    /* Binary semaphore for SYNC_FD export at DRM map time. Created once lazily,
+     * re-signaled each time via a submit in vulkan_map_to_drm. */
+    VkSemaphore drm_sync_sem;
+
+#if CONFIG_CUDA
+    VulkanCudaImport *cuda_imports;
 #endif
 } AVVkFrameInternal;
 
@@ -2404,47 +2413,47 @@ static int alloc_mem(AVHWDeviceContext *ctx, VkMemoryRequirements *req,
 }
 
 #if CONFIG_CUDA
-static void vulkan_free_internal_cuda(AVVkFrameInternal *internal)
+/* Called only after the frame's Vulkan timeline is complete, or for a
+ * partially imported entry before any CUDA work was submitted. Push the
+ * owning context even when teardown happens on a Vulkan worker thread. */
+static void vulkan_free_cuda_import(VulkanCudaImport *entry)
 {
-    AVHWFramesContext *cuda_fc;
-    AVHWDeviceContext *cuda_cu;
-    AVCUDADeviceContext *cuda_dev;
-    AVCUDADeviceContextInternal *cu_internal;
-    CudaFunctions *cu;
-    int planes;
+    AVHWDeviceContext *cuda_cu = (AVHWDeviceContext *)entry->device_ref->data;
+    AVCUDADeviceContext *cuda_dev = cuda_cu->hwctx;
+    CudaFunctions *cu = cuda_dev->internal->cuda_dl;
+    CUcontext dummy;
+    int pushed = CHECK_CU(cu->cuCtxPushCurrent(entry->context)) >= 0;
 
-    if (!internal->cuda_fc_ref)
-        return;
-
-    cuda_fc = (AVHWFramesContext *)internal->cuda_fc_ref->data;
-    planes = av_pix_fmt_count_planes(cuda_fc->sw_format);
-    cuda_cu = cuda_fc->device_ctx;
-    cuda_dev = cuda_cu->hwctx;
-    cu_internal = cuda_dev->internal;
-    cu = cu_internal->cuda_dl;
-
-    for (int i = 0; i < planes; i++) {
-        if (internal->cu_sem[i])
-            CHECK_CU(cu->cuDestroyExternalSemaphore(internal->cu_sem[i]));
-        if (internal->cu_mma[i])
-            CHECK_CU(cu->cuMipmappedArrayDestroy(internal->cu_mma[i]));
-        if (internal->ext_mem[i])
-            CHECK_CU(cu->cuDestroyExternalMemory(internal->ext_mem[i]));
-        internal->cu_sem[i]   = NULL;
-        internal->cu_mma[i]   = NULL;
-        internal->cu_array[i] = NULL;
-        internal->ext_mem[i]  = NULL;
+    for (int i = 0; i < AV_NUM_DATA_POINTERS; i++) {
+        if (pushed) {
+            if (entry->cu_sem[i])
+                CHECK_CU(cu->cuDestroyExternalSemaphore(entry->cu_sem[i]));
+            if (entry->cu_mma[i])
+                CHECK_CU(cu->cuMipmappedArrayDestroy(entry->cu_mma[i]));
+            if (entry->ext_mem[i])
+                CHECK_CU(cu->cuDestroyExternalMemory(entry->ext_mem[i]));
+        }
 #ifdef _WIN32
-        if (internal->ext_sem_handle[i])
-            CloseHandle(internal->ext_sem_handle[i]);
-        if (internal->ext_mem_handle[i])
-            CloseHandle(internal->ext_mem_handle[i]);
-        internal->ext_sem_handle[i] = NULL;
-        internal->ext_mem_handle[i] = NULL;
+        /* CUDA does not take ownership of opaque Win32 NT handles. */
+        if (entry->ext_sem_handle[i])
+            CloseHandle(entry->ext_sem_handle[i]);
+        if (entry->ext_mem_handle[i])
+            CloseHandle(entry->ext_mem_handle[i]);
 #endif
     }
+    if (pushed)
+        CHECK_CU(cu->cuCtxPopCurrent(&dummy));
+    av_buffer_unref(&entry->device_ref);
+    av_free(entry);
+}
 
-    av_buffer_unref(&internal->cuda_fc_ref);
+static void vulkan_free_internal_cuda(AVVkFrameInternal *internal)
+{
+    while (internal->cuda_imports) {
+        VulkanCudaImport *entry = internal->cuda_imports;
+        internal->cuda_imports = entry->next;
+        vulkan_free_cuda_import(entry);
+    }
 }
 #endif
 
@@ -4062,7 +4071,7 @@ fail:
 #if CONFIG_CUDA
 static int export_mem_to_cuda(AVHWDeviceContext *ctx,
                               AVHWDeviceContext *cuda_cu, CudaFunctions *cu,
-                              AVVkFrameInternal *dst_int, int idx,
+                              VulkanCudaImport *dst_int, int idx,
                               VkDeviceMemory mem, size_t size)
 {
     VkResult ret;
@@ -4126,7 +4135,7 @@ static int export_mem_to_cuda(AVHWDeviceContext *ctx,
 
 static int export_sem_to_cuda(AVHWDeviceContext *ctx,
                               AVHWDeviceContext *cuda_cu, CudaFunctions *cu,
-                              AVVkFrameInternal *dst_int, int idx,
+                              VulkanCudaImport *dst_int, int idx,
                               VkSemaphore sem)
 {
     VkResult ret;
@@ -4186,12 +4195,14 @@ static int export_sem_to_cuda(AVHWDeviceContext *ctx,
 
 static int vulkan_export_to_cuda(AVHWFramesContext *hwfc,
                                  AVBufferRef *cuda_hwfc,
-                                 const AVFrame *frame)
+                                 const AVFrame *frame,
+                                 VulkanCudaImport **import)
 {
     int err;
     VkResult ret;
     AVVkFrame *dst_f;
-    AVVkFrameInternal *dst_int;
+    AVVkFrameInternal *internal;
+    VulkanCudaImport *dst_int;
     AVHWDeviceContext *ctx = hwfc->device_ctx;
     const int planes = av_pix_fmt_count_planes(hwfc->sw_format);
     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(hwfc->sw_format);
@@ -4210,14 +4221,45 @@ static int vulkan_export_to_cuda(AVHWFramesContext *hwfc,
     const int elem_size = 1 + (desc->comp[0].depth > 8);
 
     dst_f = (AVVkFrame *)frame->data[0];
-    dst_int = dst_f->internal;
+    internal = dst_f->internal;
 
-    if (!dst_int->cuda_fc_ref) {
+    for (dst_int = internal->cuda_imports; dst_int; dst_int = dst_int->next) {
+        if (dst_int->context == cuda_dev->cuda_ctx) {
+            *import = dst_int;
+            return 0;
+        }
+    }
+
+    {
         size_t offsets[3] = { 0 };
-
-        dst_int->cuda_fc_ref = av_buffer_ref(cuda_hwfc);
-        if (!dst_int->cuda_fc_ref)
+        CUuuid cuda_uuid;
+        VkPhysicalDeviceIDProperties id = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES,
+        };
+        VkPhysicalDeviceProperties2 properties = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+            .pNext = &id,
+        };
+        vk->GetPhysicalDeviceProperties2(hwctx->phys_dev, &properties);
+        if (CHECK_CU(cu->cuDeviceGetUuid(&cuda_uuid, cu_internal->cuda_device)) < 0 ||
+            memcmp(cuda_uuid.bytes, id.deviceUUID, VK_UUID_SIZE)) {
+            av_log(ctx, AV_LOG_ERROR, "FGS Vulkan/CUDA adapter UUID mismatch\n");
+            return AVERROR(EINVAL);
+        }
+#ifdef _WIN32
+        /* Timeline semaphore Win32 imports require opaque NT handles. */
+        if (!IsWindows8OrGreater())
+            return AVERROR(ENOSYS);
+#endif
+        dst_int = av_mallocz(sizeof(*dst_int));
+        if (!dst_int)
             return AVERROR(ENOMEM);
+        dst_int->device_ref = av_buffer_ref(cuda_fc->device_ref);
+        if (!dst_int->device_ref) {
+            av_free(dst_int);
+            return AVERROR(ENOMEM);
+        }
+        dst_int->context = cuda_dev->cuda_ctx;
 
         nb_images = ff_vk_count_images(dst_f);
         for (int i = 0; i < nb_images; i++) {
@@ -4293,12 +4335,16 @@ static int vulkan_export_to_cuda(AVHWFramesContext *hwfc,
         }
     }
 
+    dst_int->next = internal->cuda_imports;
+    internal->cuda_imports = dst_int;
+    *import = dst_int;
+    av_log(ctx, AV_LOG_VERBOSE, "FGS Vulkan/CUDA timeline import: context %p, %d image(s)\n",
+           (void *)dst_int->context, nb_images);
     return 0;
 
 fail:
-    /* Only the import failed: the frame is still valid and stays in its pool,
-     * and the next transfer starts the import over. */
-    vulkan_free_internal_cuda(dst_int);
+    /* Do not invalidate other contexts' imports on a partial failure. */
+    vulkan_free_cuda_import(dst_int);
     return err;
 }
 
@@ -4308,7 +4354,7 @@ static int vulkan_transfer_data_from_cuda(AVHWFramesContext *hwfc,
     int err;
     CUcontext dummy;
     AVVkFrame *dst_f;
-    AVVkFrameInternal *dst_int;
+    VulkanCudaImport *dst_int;
     VulkanFramesPriv *fp = hwfc->hwctx;
     const int planes = av_pix_fmt_count_planes(hwfc->sw_format);
     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(hwfc->sw_format);
@@ -4330,14 +4376,14 @@ static int vulkan_transfer_data_from_cuda(AVHWFramesContext *hwfc,
         return err;
 
     err = CHECK_CU(cu->cuCtxPushCurrent(cuda_dev->cuda_ctx));
-    if (err < 0)
+    if (err < 0) {
+        prepare_frame(hwfc, &fp->upload_exec, dst_f, PREP_MODE_EXTERNAL_IMPORT);
         return err;
+    }
 
-    err = vulkan_export_to_cuda(hwfc, src->hw_frames_ctx, dst);
+    err = vulkan_export_to_cuda(hwfc, src->hw_frames_ctx, dst, &dst_int);
     if (err < 0)
         goto fail;
-
-    dst_int = dst_f->internal;
 
     for (int i = 0; i < nb_images; i++) {
         s_w_par[i].params.fence.value = dst_f->sem_value[i] + 0;
@@ -5235,7 +5281,7 @@ static int vulkan_transfer_data_to_cuda(AVHWFramesContext *hwfc, AVFrame *dst,
     int err;
     CUcontext dummy;
     AVVkFrame *dst_f;
-    AVVkFrameInternal *dst_int;
+    VulkanCudaImport *dst_int;
     VulkanFramesPriv *fp = hwfc->hwctx;
     const int planes = av_pix_fmt_count_planes(hwfc->sw_format);
     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(hwfc->sw_format);
@@ -5257,14 +5303,14 @@ static int vulkan_transfer_data_to_cuda(AVHWFramesContext *hwfc, AVFrame *dst,
         return err;
 
     err = CHECK_CU(cu->cuCtxPushCurrent(cuda_dev->cuda_ctx));
-    if (err < 0)
+    if (err < 0) {
+        prepare_frame(hwfc, &fp->upload_exec, dst_f, PREP_MODE_EXTERNAL_IMPORT);
         return err;
+    }
 
-    err = vulkan_export_to_cuda(hwfc, dst->hw_frames_ctx, src);
+    err = vulkan_export_to_cuda(hwfc, dst->hw_frames_ctx, src, &dst_int);
     if (err < 0)
         goto fail;
-
-    dst_int = dst_f->internal;
 
     for (int i = 0; i < nb_images; i++) {
         s_w_par[i].params.fence.value = dst_f->sem_value[i] + 0;

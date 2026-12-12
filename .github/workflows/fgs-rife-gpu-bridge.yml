@@ -58,6 +58,8 @@ jobs:
           git apply ../.github/fgs/overlay-vulkan-timebase.patch
           git apply --check ../.github/fgs/rife-gpu-bridge.patch
           git apply ../.github/fgs/rife-gpu-bridge.patch
+          git apply --check ../.github/fgs/vulkan-cuda-context.patch
+          git apply ../.github/fgs/vulkan-cuda-context.patch
           cmp libavfilter/vf_rife_gpu.c ../libavfilter/vf_rife_gpu.c
           cmp libavfilter/rife_gpu_bridge.h ../libavfilter/rife_gpu_bridge.h
           cmp libavfilter/vf_fgs_hdr_static.c ../libavfilter/vf_fgs_hdr_static.c
@@ -122,6 +124,7 @@ jobs:
           grep -F 'out->pts = av_rescale_q_rnd(out->pts, fs->time_base, outlink->time_base,' builder/ffbuild/ffmpeg/libavfilter/vf_overlay_vulkan.c
           grep -F 'outlink->time_base = avctx->inputs[0]->time_base;' builder/ffbuild/ffmpeg/libavfilter/vf_overlay_vulkan.c
           grep -F 'if (!p->disable_host_image_copy &&' builder/ffbuild/ffmpeg/libavutil/hwcontext_vulkan.c
+          grep -F 'FGS Vulkan/CUDA timeline import: context' builder/ffbuild/ffmpeg/libavutil/hwcontext_vulkan.c
           cmp builder/ffbuild/ffmpeg/libavfilter/vf_rife_gpu.c libavfilter/vf_rife_gpu.c
           cmp builder/ffbuild/ffmpeg/libavfilter/vf_fgs_hdr_static.c libavfilter/vf_fgs_hdr_static.c
           git -C builder/ffbuild/ffmpeg diff > FGS-FFmpeg-Master-Applied-Patches.diff

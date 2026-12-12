@@ -22,3 +22,14 @@ metadata is rejected, static frame side data is retained. CFR output is
 scheduled on actual monotonic source PTS with a drained final interval.
 No software pixel fallback. The Windows build contract is not a physical
 GPU transfer/quality test. FGS repository: test/rife-integration.
+
+## P04-F Vulkan/CUDA context ownership
+The real F01 graph uploads decoded CUDA frames to Vulkan, then the RIFE filter
+derives a different CUDA context from the same adapter. Reusing the first
+context's imported CUDA semaphore/memory in the second context is invalid.
+Master-only vulkan-cuda-context.patch keys external imports by CUDA context,
+checks adapter UUID, retains the owning device, and destroys imported resources
+in their owner context after the Vulkan timeline has completed. The existing
+timeline fence values and Vulkan/ CUDA GPU transfers remain intact. Stable
+does not apply this patch. Physical mixed-context round-trip is verified by
+the F01/F02/F03 hardware acceptance, not by a compile-only CI.
