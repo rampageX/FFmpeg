@@ -1,13 +1,14 @@
-# FGS FFmpeg Windows x64 · Stable 9.1 + Master SVT-AV1-HDR
+# FGS FFmpeg Windows x64 · Stable 9.1 + Master SVT-AV1-Tritium
 
-Official FFmpeg source, Windows x64 static executables, two separately verified channels. This release publishes the **user-accepted** Master SVT-AV1-HDR build without replacing the earlier 2026-11-22 release.
+This release publishes the user-accepted Tritium Master build and its matching official Stable build, independently of the daily Nightly prereleases. Previous releases are preserved.
 
-- **Stable:** official FFmpeg `release/9.1` plus original `AOMediaCodec/SVT-AV1`. Its pinned build recipe is unchanged.
-- **Master:** official FFmpeg `master` plus `juliobbv-p/svt-av1-hdr` (pinned `0ce7e13af2396bf3bf06408a09f1138f82b01b28`), built with QuickFatHedgehog's pinned static dependency recipe.
-- **Both:** FGS Vulkan/CUDA interoperability patch `disable_host_image_copy=1` (opt-in, no change to the default).
-- **Included:** static `ffmpeg.exe`, `ffprobe.exe`, `fruc_vulkan`, `libplacebo`, Vulkan/CUDA, NVENC, libx264/libx265.
-- **Validation:** Windows x64 PE and static DLL-import checks, compiled filter/encoder checks, and actual two-frame 10-bit `libsvtav1` encode with `hbd-mds=1:film-grain=0:tune=6` and the `SVT-AV1-HDR` banner. Windows CI build run: https://github.com/rampageX/FFmpeg/actions/runs/45021608480.
-- **FGS:** user reports the new Master tested successfully with FGS. Configure the same Master `bin` directory as primary FFmpeg and enable "same as primary FFmpeg" for the optional special FFmpeg. SVT-HDR and FRUC can then use one executable.
-- **Fallback:** Stable does **not** include SVT-AV1-HDR; switching only to Stable will disable FGS's SVT-HDR-specific CPU path.
+- **Stable:** unpatched official FFmpeg `release/9.1` and stock SVT-AV1. No FGS patches or Tritium changes.
+- **Master:** official FFmpeg `master` with [SVT-AV1-Tritium](https://github.com/Uranite/svt-av1-tritium), pinned at `df7cd89cfcf558b6be953a1df2b68dbed2b64fb3` and rebuilt as a static library using the existing QuickFatHedgehog toolchain.
+- **Master-only FGS patches:** Vulkan/CUDA host-image-copy workaround (`disable_host_image_copy=1`), overlay Vulkan timebase, RIFE GPU bridge and static HDR filter (`rife_gpu`, `fgs_hdr_static`), Vulkan/CUDA context fixes.
+- **Included:** Windows x64 static `ffmpeg.exe` and `ffprobe.exe`, FRUC Vulkan, libplacebo, CUDA/Vulkan, NVENC, libx264/libx265.
+- **Tritium:** supports the existing HDR and film-grain tuning path; additional options include Daala, automatic grain analysis, grain seed/multiplier, scene detection, auto-tiling and low-memory mode. The optional GPL motion-compensated denoiser (`mc-denoise`) is not compiled in. Standalone EncApp and FFMS2 are not included.
+- **Validation:** both channels passed CI, including PE/static DLL-import checks, Wine capability enumeration and actual Master 10-bit encoding probes using the existing HDR parameters and Tritium-specific PQ parameters. The user confirmed the Master build works in FGS. CI capability enumeration does not itself constitute GPU hardware testing.
+- **Exact accepted artifacts:** [CI run 50582702141](https://github.com/rampageX/FFmpeg/actions/runs/50582702141), recipe commit `a99f13f67fbda174d1e38c528beb7493aa9a23a1`. Both ZIPs are downloaded from that run and verified by SHA-256 and archive integrity before publication.
+- **FGS:** use the Master binary for Tritium and FGS-specific features. Stable remains the official fallback and does not contain the FGS-only filters or Tritium-specific options.
 
-Upstream FFmpeg `master` / `release/9.1` are fetched at build time; our repository `master` remains the build recipe, not a forced copy of upstream. Daily scheduled Nightly prereleases remain separate.
+Daily Nightly prereleases continue to track official FFmpeg source and do not replace this fixed release.
