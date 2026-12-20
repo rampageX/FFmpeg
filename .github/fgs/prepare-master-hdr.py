@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Adapt pinned QuickFat SVT-AV1-HDR static Win64 recipe; require all FGS patches."""
+"""Adapt pinned QuickFat Win64 recipe with locally rebuilt Tritium; require all FGS patches."""
 from pathlib import Path
 
 root = Path("builder")
@@ -21,6 +21,9 @@ v = vars_sh.read_text(encoding="utf-8")
 old = 'REPO="${GITHUB_REPOSITORY:-ffmpeg-builds/ffmpeg-builds}"'
 assert v.count(old) == 1, "QuickFat image registry selector changed"
 v = v.replace(old, 'REPO="quickfathedgehog/ffmpeg-builds-svt-av1-hdr"', 1)
+image = 'IMAGE="${REGISTRY}/${REPO}/${TARGET}-${VARIANT}${ADDINS_STR:+-}${ADDINS_STR}:latest"'
+assert v.count(image) == 1, "QuickFat image selector changed"
+v = v.replace(image, 'IMAGE="fgs-svt-tritium:df7cd89"', 1)
 vars_sh.write_text(v, encoding="utf-8")
 
 svt = (root / "scripts.d/50-svtav1.sh").read_text(encoding="utf-8")
@@ -36,4 +39,4 @@ target.parent.mkdir(parents=True, exist_ok=True)
 target.write_bytes(patch)
 assert "GIT_BRANCH_OVERRIDE" in s and "FFMPEG_REPO_OVERRIDE" in s
 assert "quickfathedgehog/ffmpeg-builds-svt-av1-hdr" in vars_sh.read_text(encoding="utf-8")
-print("Ready: official FFmpeg master, pinned SVT-AV1-HDR dependency image, mandatory FGS host-copy, overlay-clock, RIFE/HDR and CUDA-context patches")
+print("Ready: official FFmpeg master, pinned SVT-AV1-Tritium static library layered on QuickFat dependency image, mandatory FGS host-copy, overlay-clock, RIFE/HDR and CUDA-context patches")

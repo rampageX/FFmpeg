@@ -52,11 +52,20 @@ docker run --rm -e WINEDEBUG=-all -v "$root/unpack":/test:ro \
           for name in rife_gpu fgs_hdr_static; do
               grep -Eq "[[:space:]]${name}[[:space:]]" /tmp/fgs-filters.txt || { echo "Missing FGS filter: $name" >&2; exit 1; }
           done
-          # Same two-frame 10-bit HDR-fork parameters required by the FGS CPU path.
+          # Test existing FGS HDR-fork parameters, then Tritium-only parameters.
           wine "$1" -hide_banner -nostdin -v info -f lavfi -i testsrc2=size=64x64:rate=24 -frames:v 2 -an -pix_fmt yuv420p10le -c:v libsvtav1 -preset 12 -svtav1-params hbd-mds=1:film-grain=0:tune=6 -f null NUL > /tmp/fgs-hdr-probe.txt 2>&1 ||
-              { cat /tmp/fgs-hdr-probe.txt; echo "SVT-AV1-HDR encoder probe failed" >&2; exit 1; }
-          grep -q "SVT-AV1-HDR" /tmp/fgs-hdr-probe.txt ||
-              { cat /tmp/fgs-hdr-probe.txt; echo "Master is not linked against SVT-AV1-HDR" >&2; exit 1; }
+              { cat /tmp/fgs-hdr-probe.txt; echo "SVT-AV1-Tritium legacy parameter probe failed" >&2; exit 1; }
+          grep -q "SVT-AV1-Tritium" /tmp/fgs-hdr-probe.txt ||
+              { cat /tmp/fgs-hdr-probe.txt; echo "Master is not linked against SVT-AV1-Tritium" >&2; exit 1; }
+          if grep -Eqi "error parsing|invalid parameter|unknown parameter|unrecognized option" /tmp/fgs-hdr-probe.txt; then
+              cat /tmp/fgs-hdr-probe.txt; exit 1
+          fi
+          wine "$1" -hide_banner -nostdin -v info -f lavfi -i testsrc2=size=128x128:rate=24 -frames:v 4 -an -pix_fmt yuv420p10le -color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc -c:v libsvtav1 -preset 10 -svtav1-params hbd-mds=1:film-grain=0:tune=6:variance-boost-curve=3:scd=1:auto-tiling=1:enable-daala=1 -f null NUL > /tmp/fgs-tritium-probe.txt 2>&1 ||
+              { cat /tmp/fgs-tritium-probe.txt; echo "Tritium PQ parameter probe failed" >&2; exit 1; }
+          if grep -Eqi "error parsing|invalid parameter|unknown parameter|unrecognized option" /tmp/fgs-tritium-probe.txt; then
+              cat /tmp/fgs-tritium-probe.txt; exit 1
+          fi
+          cat /tmp/fgs-hdr-probe.txt /tmp/fgs-tritium-probe.txt
       fi
       for name in fruc_vulkan libplacebo bwdif_cuda bwdif_vulkan; do
           grep -Eq "[[:space:]]${name}[[:space:]]" /tmp/fgs-filters.txt || { echo "Missing filter: $name" >&2; exit 1; }
@@ -74,7 +83,7 @@ else
     mv "${archives[0]}" "$out"
 fi
 if [[ "$CHANNEL" == "Master" ]]; then
-    dependency="QuickFatHedgehog/FFmpeg-Builds-SVT-AV1-HDR (juliobbv-p/svt-av1-hdr@0ce7e13af2396bf3bf06408a09f1138f82b01b28)"
+    dependency="QuickFatHedgehog static toolchain + locally rebuilt Uranite/svt-av1-tritium@df7cd89cfcf558b6be953a1df2b68dbed2b64fb3"
 else
     dependency="FFmpeg-Builds/FFmpeg-Builds (official SVT-AV1)"
 fi

@@ -1,0 +1,21 @@
+# Keep the established compiler and non-SVT dependencies; rebuild only SVT.
+FROM ghcr.io/quickfathedgehog/ffmpeg-builds-svt-av1-hdr/win64-gpl:latest
+ARG TRITIUM_COMMIT=df7cd89cfcf558b6be953a1df2b68dbed2b64fb3
+RUN set -eux; \
+    git init /tmp/tritium; \
+    cd /tmp/tritium; \
+    git remote add origin https://github.com/Uranite/svt-av1-tritium.git; \
+    git fetch --depth=1 origin "$TRITIUM_COMMIT"; \
+    git checkout --detach FETCH_HEAD; \
+    test "$(git rev-parse HEAD)" = "$TRITIUM_COMMIT"; \
+    cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$FFBUILD_CMAKE_TOOLCHAIN" \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$FFBUILD_PREFIX" \
+      -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF \
+      -DBUILD_APPS=OFF -DSVT_AV1_LTO=OFF -DENABLE_GPL_MVUTENSILS=OFF; \
+    cmake --build build --parallel "$(nproc)"; \
+    rm -f "$FFBUILD_PREFIX/lib/libSvtAv1Enc.a" "$FFBUILD_PREFIX/lib/pkgconfig/SvtAv1Enc.pc"; \
+    rm -rf "$FFBUILD_PREFIX/include/svt-av1"; \
+    cmake --install build; \
+    test -s "$FFBUILD_PREFIX/lib/libSvtAv1Enc.a"; \
+    pkg-config --static --modversion SvtAv1Enc; \
+    rm -rf /tmp/tritium
